@@ -6,18 +6,6 @@ const PORT = 3000;
 
 // DB
 const db = require("./db");
-// const mysql = require("mysql2/promise");
-
-// const connection = await mysql.createConnection({
-//     host: "localhost",
-//     user: "root",
-//     password: "password.",
-//     database: "sample_db"
-// });
-
-// const [rows] = await connection.execute(
-//     "SELECT * FROM users"
-// );
 
 // Reactからのアクセスを許可
 app.use(
@@ -26,61 +14,94 @@ app.use(
     })
 );
 
-// API
-// app.get("/api/users", async (req, res) => { 
-//     const 
-//     const [rows] = await db.execute(
-//         "SELECT * FROM users"
-//     );
-
-//     res.json(rows);
-// });
-
 // 取得許可テーブル
 const tables = {
-  users: "users",
-  departments: "departments"
+  users: {
+    tableName: "users",
+    columns: ["name", "age", "department_id"],
+    fields: {
+      name: "name",
+      age: "age",
+      departmentId: "department_id"
+    }
+  },
+  departments: {
+    tableName: "departments",
+    columns: ["name"],
+    fields: {
+      name: "name"
+    }
+  }
 };
 
 app.get("/api/:table", async (req, res) => {
-  const table = tables[req.params.table];
+  const config = tables[req.params.table];
 
-  if (!table) {
+  if (!config) {
     return res.status(404).json({
       message: "Table not found"
     });
   }
 
   const [rows] = await db.execute(
-    `SELECT * FROM ${table}`
+    `SELECT * FROM ${config.tableName}`
   );
 
   res.json(rows);
 });
 
+// DB登録
 app.use(express.json());
-app.post("/api/:table", async(req, res) => {
-  const table = tables[req.params.table];
+app.post("/api/:table", async (req, res) => {
+  const config = tables[req.params.table];
 
-  if (!table) {
+  if (!config) {
     return res.status(404).json({
       message: "Table not found"
     });
   }
 
-  const { name, age } = req.body;
+  try {
+    // リクエストに含まれ、許可された項目だけを抽出
+    const entries = Object.entries(config.fields)
+      .filter(([key]) =>
+        Object.hasOwn(req.body, key)
+      )
+      .map(([key, column]) => ({
+        column,
+        value: req.body[key]
+      }));
 
-  const [result] = await db.execute(
-    "INSERT INTO users (name, age) VALUES (?, ?)",
-    [name, age]
-  );
+    if (entries.length === 0) {
+      return res.status(400).json({
+        message: "登録するデータがありません"
+      });
+    }
 
-  res.json({
-    id: result.insertId,
-    name: name,
-    age: age
-  });
+    const columns = entries.map(({ column }) => `\`${column}\``);
+    const placeholders = entries.map(() => "?").join(", ");
+    const values = entries.map(({ value }) => value);
 
+    const sql = `
+      INSERT INTO \`${config.tableName}\`
+      (${columns.join(", ")})
+      VALUES (${placeholders})
+    `;
+
+    const [result] = await db.execute(sql, values);
+
+    res.status(201).json({
+      id: result.insertId,
+      message: "登録しました"
+    });
+
+  } catch (error) {
+    console.error("登録エラー:", error);
+
+    res.status(500).json({
+      message: "登録に失敗しました"
+    });
+  }
 });
 
 
